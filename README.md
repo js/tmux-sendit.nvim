@@ -80,10 +80,10 @@ require("sendit").setup({
 
   -- function returning the target list for the picker, or false to show every target in scope.
   -- The default restricts the picker to targets running known coding-agent processes
-  -- (claude, codex, opencode, gemini, copilot, pi).
+  -- (claude, codex, opencode, gemini, copilot, pi, rovo).
   process_filter = function()
     return require("sendit.processes").filter({
-      "claude", "codex", "opencode", "gemini", "copilot", "pi",
+      "claude", "codex", "opencode", "gemini", "copilot", "pi", "rovo",
     })
   end,
 })
@@ -129,7 +129,13 @@ For Rex, sendit reads the block's process with
 no full argv. A wrapper that hides the agent's name from all of those fields
 is not detected.
 Built-in names: `claude`, `codex`, `opencode`, `gemini`, `copilot` (excluding
-`copilot-language-server`), and `pi`.
+`copilot-language-server`), `pi`, and `rovo` (tmux only).
+
+For [Atlassian Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta),
+start `rovo` or `rovo run` in a tmux pane. The `rovo` filter accepts those
+commands with an optional `--restore [session ID]`. It checks the foreground
+command and the arguments on that tty to exclude servers and one-shot runs.
+Rex lacks the arguments needed for this check.
 
 To narrow or extend the set, pass a different name list:
 

@@ -43,6 +43,7 @@ local defaults = {
       "gemini",
       "copilot",
       "pi",
+      "rovo",
     })
   end,
 }

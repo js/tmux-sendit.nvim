@@ -1,8 +1,33 @@
 local M = {}
 
+local rovo_names = { rovo = true, rovodev = true, atlassian_cli_rovodev = true }
+
+-- A single match receives text without a picker. Check both the foreground
+-- command (truncated by tmux on macOS) and argv. Rex doesn't expose arguments.
+local function rovo_pane(row, procs)
+  if not row.tmux_id or not (rovo_names[row.command] or row.command == "atlassian_cli_r") then
+    return false
+  end
+  local found = false
+  for _, proc in ipairs(procs) do
+    local exe, args = vim.trim(proc[1]):match("^(%S+)%s*(.*)$")
+    if exe and rovo_names[exe:match("[^/]+$")] then
+      if args ~= "" and args ~= "run" then
+        local restore = args:gsub("^run%s+", "")
+        if restore ~= "--restore" and not restore:match("^%-%-restore%s+[%x%-]+$") then
+          return false
+        end
+      end
+      found = true
+    end
+  end
+  return found
+end
+
 ---@class sendit.ProcessID
----@field patterns string[] Lua patterns matched against a process's argv, name and paths
+---@field patterns? string[] Lua patterns matched against a process's argv, name and paths
 ---@field exclude? string[] Lua patterns; if any matches the same process then it is rejected
+---@field match? fun(row: table, procs: string[][]): boolean Override pattern matching for a target
 
 ---@type table<string, sendit.ProcessID>
 local registry = {
@@ -12,6 +37,7 @@ local registry = {
   gemini = { patterns = { "gemini" } },
   copilot = { patterns = { "copilot" }, exclude = { "language%-server" } },
   pi = { patterns = { "[/%s]pi$", "[/%s]pi%s", "pi " } },
+  rovo = { match = rovo_pane },
 }
 
 ---returns true if cmd matches any of the patterns
@@ -43,17 +69,20 @@ local function ident_matches(strings, name, ident)
 end
 
 ---Name of the first registry entry in `names` that matches one of `procs`
+---@param row table
 ---@param procs string[][] metadata strings of each process, such as argv, name and paths
 ---@param names string[]
 ---@return string?
-local function identify(procs, names)
-  for _, name in ipairs(names) do
-    for _, strings in ipairs(procs) do
-      if ident_matches(strings, name, registry[name]) then
-        return name
-      end
+local function identify(row, procs, names)
+  return vim.iter(names):find(function(name)
+    local ident = registry[name]
+    if ident.match then
+      return ident.match(row, procs)
     end
-  end
+    return vim.iter(procs):any(function(strings)
+      return ident_matches(strings, name, ident)
+    end)
+  end)
 end
 
 ---Targets of the active backend that run a process matching one of `names`
@@ -84,7 +113,7 @@ function M.filter(names)
 
   local procs = backend.process_strings(rows)
   return vim.tbl_filter(function(row)
-    row.agent = identify(procs[row], names)
+    row.agent = identify(row, procs[row], names)
     return row.agent ~= nil
   end, rows)
 end

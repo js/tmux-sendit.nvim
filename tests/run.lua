@@ -427,6 +427,81 @@ test("default filter on tmux matches pi by tty and excludes the editor pane", fu
   only_send(tmux_send("%1", "hi"))
 end)
 
+local function rovo_world(command, argv)
+  local w = tmux_world()
+  local panes = "tmux list-panes -s -t %0 -F " .. PANE_FORMAT
+  w[panes] = w[panes]:gsub("ttys002 node", "ttys002 " .. command)
+  w["ps -axo tty=,command="] = "ttys002  " .. argv .. "\nttys003  -zsh\n"
+  return w
+end
+
+test("tmux offers Rovo alongside Codex and sends literal text to the selected pane", function()
+  local w = rovo_world("atlassian_cli_r", "rovo run --restore 32b98e90-4010-4754-a482-b3cda1eb024f")
+  w["ps -axo tty=,command="] = w["ps -axo tty=,command="] .. "ttys003  codex\n"
+  setup(TMUX, {}, w)
+  sendit.send_text(payload)
+  eq(
+    vim.tbl_map(function(row)
+      return row.agent
+    end, picks[1].items),
+    { "rovo", "codex" }
+  )
+  only_send(tmux_send("%1", payload))
+end)
+
+test("a Rovo-only filter accepts interactive commands and drops a remembered pane running acp", function()
+  local w = rovo_world("rovo", "/usr/local/bin/rovo --restore")
+  setup(TMUX, {
+    process_filter = function()
+      return require("sendit.processes").filter({ "rovo" })
+    end,
+  }, w)
+  sendit.send_text("first")
+  only_send(tmux_send("%1", "first"))
+  w["ps -axo tty=,command="] = "ttys002  rovo acp\n"
+  sendit.send_text("second")
+  only_send(tmux_send("%1", "first"))
+  eq(vim.g.sendit_target, nil)
+end)
+
+test("tmux recognizes Rovo launcher and bundled executable names", function()
+  for _, pair in ipairs({
+    { "rovo", "rovo" },
+    { "rovo", "/bin/rovo run" },
+    { "atlassian_cli_r", "rovodev run" },
+    { "atlassian_cli_rovodev", "/bin/atlassian_cli_rovodev run" },
+  }) do
+    setup(TMUX, {}, rovo_world(pair[1], pair[2]))
+    sendit.send_text("hi")
+    only_send(tmux_send("%1", "hi"))
+  end
+end)
+
+test("Rovo needs an interactive command in the foreground", function()
+  for _, argv in ipairs({
+    "rovo serve",
+    "rovo log",
+    "rovo run --web",
+    "rovo run summarize this project",
+    "rovo run\nttys002 rovo acp",
+    "vim /tmp/rovo",
+    "rovo-helper",
+  }) do
+    setup(TMUX, {}, rovo_world("rovo", argv))
+    sendit.send_text("hi")
+    eq(sends(), {}, argv)
+  end
+  setup(TMUX, {}, rovo_world("zsh", "rovo run"))
+  sendit.send_text("hi")
+  eq(sends(), {}, "background process")
+
+  local w = rex_world()
+  w["rex block call -s session:local -b block:same process"] = process({ name = "rovo" })
+  setup(REX, {}, w)
+  sendit.send_text("hi")
+  eq(sends(), {}, "Rex does not report arguments")
+end)
+
 test("filter name list narrows matches", function()
   setup(REX, {
     pane_scope = "all",
